@@ -25,7 +25,9 @@ import java.security.Principal;
 import java.security.Provider;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import javax.security.auth.Subject;
 import javax.security.auth.callback.Callback;
@@ -36,6 +38,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.wildfly.security.auth.jaspi.impl.JaspiAuthenticationContext;
 import org.wildfly.security.auth.permission.LoginPermission;
+import org.wildfly.security.auth.principal.NamePrincipal;
 import org.wildfly.security.auth.realm.SimpleMapBackedSecurityRealm;
 import org.wildfly.security.auth.realm.SimpleRealmEntry;
 import org.wildfly.security.auth.server.SecurityDomain;
@@ -45,6 +48,7 @@ import org.wildfly.security.authz.MapAttributes;
 import org.wildfly.security.authz.PermissionMapper;
 import org.wildfly.security.authz.RoleMapper;
 import org.wildfly.security.authz.Roles;
+import org.wildfly.security.cache.CachedIdentity;
 import org.wildfly.security.credential.PasswordCredential;
 import org.wildfly.security.password.PasswordFactory;
 import org.wildfly.security.password.WildFlyElytronPasswordProvider;
@@ -222,6 +226,51 @@ public class JaspiAuthenticationContextTest {
         assertEquals("Unexpected Principal", identity, authorizedIdentity.getPrincipal().getName());
         assertTrue("Not in expected role", authorizedIdentity.getRoles().contains(overrideRole ? "NewRole" : "DefaultRole"));
         assertFalse("In unexpected role", authorizedIdentity.getRoles().contains(overrideRole ? "DefaultRole" : "NewRole"));
+    }
+
+    /**
+     * A CallerPrincipalCallback for the cached identity without a GroupPrincipalCallback keeps the roles of the cached identity.
+     */
+    @Test
+    public void testCachedIdentity_NonIntegrated_CallerPrincipalCallbackKeepsCachedRoles() throws Exception {
+        assertEquals(Set.of("RoleOne", "RoleTwo"), rolesAfterReauthentication());
+    }
+
+    /**
+     * A GroupPrincipalCallback for the cached identity defines its roles, also when it has fewer roles than the cached identity.
+     */
+    @Test
+    public void testCachedIdentity_NonIntegrated_GroupPrincipalCallbackRemovesRoles() throws Exception {
+        assertEquals(Set.of("RoleOne"), rolesAfterReauthentication("RoleOne"));
+    }
+
+    /**
+     * A GroupPrincipalCallback for the cached identity defines its roles, also when it has more roles than the cached identity.
+     */
+    @Test
+    public void testCachedIdentity_NonIntegrated_GroupPrincipalCallbackAddsRoles() throws Exception {
+        assertEquals(Set.of("RoleOne", "RoleTwo", "RoleThree"), rolesAfterReauthentication("RoleOne", "RoleTwo", "RoleThree"));
+    }
+
+    private Set<String> rolesAfterReauthentication(String... groups) throws Exception {
+        Subject clientSubject = new Subject();
+        Principal identity = new NamePrincipal("identityFour");
+        CachedIdentity cachedIdentity = new CachedIdentity("JASPI", true, identity, Set.of("RoleOne", "RoleTwo"));
+        JaspiAuthenticationContext jaspiAuthenticationContext = JaspiAuthenticationContext.newInstance(securityDomain, false, cachedIdentity);
+        CallbackHandler callbackHandler = jaspiAuthenticationContext.createCallbackHandler();
+        CallerPrincipalCallback cpc = new CallerPrincipalCallback(clientSubject, identity);
+
+        if (groups.length > 0) {
+            handle(callbackHandler, cpc, new GroupPrincipalCallback(clientSubject, groups));
+        } else {
+            handle(callbackHandler, cpc);
+        }
+
+        SecurityIdentity authorizedIdentity = jaspiAuthenticationContext.getAuthorizedIdentity();
+        assertEquals("Unexpected Principal", identity.getName(), authorizedIdentity.getPrincipal().getName());
+        Set<String> roles = new HashSet<>();
+        authorizedIdentity.getRoles().forEach(roles::add);
+        return roles;
     }
 
     private void handle(CallbackHandler callbackHandler, Callback... callbacks) throws IOException, UnsupportedCallbackException {
