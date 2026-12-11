@@ -73,6 +73,12 @@ public class JaspiAuthenticationContext {
     private volatile SecurityIdentity securityIdentity = null;
     private final Set<String> roles = new HashSet<>();
 
+    /**
+     * The roles of the cached identity, which apply only if no GroupPrincipalCallback supplies the roles.
+     */
+    private final Set<String> cachedRoles = new HashSet<>();
+    private boolean groupPrincipalCallbackHandled = false;
+
 
     JaspiAuthenticationContext(SecurityDomain securityDomain, boolean integrated, SecurityIdentity securityIdentity) {
         this.securityDomain = securityDomain;
@@ -206,9 +212,7 @@ public class JaspiAuthenticationContext {
                             } else {
                                 // We will need to create a new AdHoc identity and also handle roles separately.
                                 authorizedIdentity = securityDomain.createAdHocIdentity(callerPrincipal);
-                                for (String role : cachedIdentity.getRoles() ) {
-                                    roles.add(role);
-                                }
+                                cachedRoles.addAll(cachedIdentity.getRoles());
                             }
                         }
                         cachedIdentity = null;
@@ -264,6 +268,7 @@ public class JaspiAuthenticationContext {
                     log.trace("Handling GroupPrincipalCallback");
                     log.trace("Handling GroupPrincipalCallback");
                     GroupPrincipalCallback gpc = (GroupPrincipalCallback) callback;
+                    groupPrincipalCallbackHandled = true;
                     String[] groups = gpc.getGroups();
                     if (groups != null && groups.length > 0) {
                         roles.addAll(Arrays.asList(groups));
@@ -286,6 +291,10 @@ public class JaspiAuthenticationContext {
      * @throws IllegalStateException if the authentication is incomplete
      */
     public SecurityIdentity getAuthorizedIdentity() throws IllegalStateException {
+        if (!groupPrincipalCallbackHandled) {
+            roles.addAll(cachedRoles);
+        }
+
         SecurityIdentity securityIdentity = this.securityIdentity;
         if (securityIdentity != null && roles.size() > 0) {
             if (log.isTraceEnabled()) {
