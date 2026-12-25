@@ -37,14 +37,16 @@ public class ElytronCallerDetailsResolver implements CallerDetailsResolver {
 
     @Override
     public Principal getCallerPrincipal() {
-        return currentSecurityIdentity().getPrincipal();
+        SecurityIdentity securityIdentity = currentSecurityIdentity();
+
+        return securityIdentity.isAnonymous() ? null : securityIdentity.getPrincipal();
     }
 
     @Override
     public <T extends Principal> Set<T> getPrincipalsByType(Class<T> pType) {
         Set<T> principals = new HashSet<>();
         Principal principal = getCallerPrincipal();
-        if (pType.isAssignableFrom(principal.getClass())) {
+        if (principal != null && pType.isAssignableFrom(principal.getClass())) {
             principals.add(pType.cast(principal));
         }
         return Collections.unmodifiableSet(principals);
